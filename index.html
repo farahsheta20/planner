@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>بلانر يومي</title>
+<style>
+  :root{--bg:#f3efe8;--text:#000;--card:#fbfaf8;--line:#0000002e}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font-family:"Segoe UI",Tahoma,Arial,sans-serif;line-height:1.7;padding:16px}
+  main{max-width:640px;margin:auto}
+  h1{font-size:1.5rem;text-align:center}
+  h2{font-size:1.15rem;margin-bottom:8px}
+  h3{font-size:1rem;margin:10px 0 2px}
+  section,header{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
+  input,textarea,button{font:inherit;color:var(--text);background:transparent;border:1px solid var(--line);border-radius:10px;padding:7px 10px;min-height:42px}
+  input::placeholder,textarea::placeholder{color:var(--text);opacity:.7}
+  textarea{width:100%;min-height:90px;resize:vertical}
+  button{cursor:pointer}
+  button.main{background:var(--text);color:var(--card);border-color:var(--text)}
+  :focus-visible{outline:3px solid var(--text);outline-offset:2px}
+  input[type=checkbox]{width:22px;height:22px;min-height:0;flex:none;accent-color:#2f7d68;cursor:pointer}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .grow{flex:1;min-width:0}
+  .center{justify-content:center}
+  .check{display:flex;gap:10px;align-items:center;padding:7px 0;cursor:pointer}
+  .done{text-decoration:line-through}
+  .item{border-top:1px solid var(--line);padding:8px 0}
+  .box{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+  .bar{height:14px;border:1px solid var(--line);border-radius:20px;overflow:hidden;margin-top:6px}
+  .bar div{height:100%;width:0;background:var(--text);transition:width .3s}
+  form{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+  .num{width:100px}
+  .small{font-size:.9rem}
+  #warn{display:none;border:2px solid #b3261e}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>🌿 بلانر يومي</h1>
+    <p id="dayName" class="row center"></p>
+    <div class="row center">
+      <button id="prev" type="button">→ اليوم اللي قبله</button>
+      <input id="date" type="date" aria-label="اختاري اليوم">
+      <button id="next" type="button">اليوم اللي بعده ←</button>
+      <button id="today" type="button">النهارده</button>
+    </div>
+    <p id="progressText" style="margin-top:12px"></p>
+    <div class="bar"><div id="progress"></div></div>
+  </header>
+
+  <section id="warn" role="alert"></section>
+
+  <section>
+    <h2>🕌 الصلاة</h2>
+    <div id="prayers"></div>
+  </section>
+
+  <section>
+    <h2>📿 الأذكار</h2>
+    <div id="adhkar"></div>
+  </section>
+
+  <section>
+    <h2>💻 مذاكرة البرمجة</h2>
+    <form id="studyForm">
+      <input id="studyText" class="grow" placeholder="هتذاكري إيه؟" aria-label="هتذاكري إيه" required>
+      <input id="studyMin" class="num" type="number" min="1" max="1440" placeholder="دقايق" aria-label="عدد الدقايق" required>
+      <button class="main">ضيفي</button>
+    </form>
+    <div id="study"></div>
+    <p id="studyTotal" class="small"></p>
+  </section>
+
+  <section>
+    <h2>💼 الشغل</h2>
+    <form id="taskForm">
+      <input id="taskText" class="grow" placeholder="مهمة جديدة" aria-label="مهمة جديدة" required>
+      <button class="main">ضيفي</button>
+    </form>
+    <div id="tasks"></div>
+  </section>
+
+  <section>
+    <h2>📝 نوت اليوم</h2>
+    <textarea id="note" placeholder="حاسة بإيه النهارده؟" aria-label="نوت اليوم"></textarea>
+  </section>
+
+  <section>
+    <h2>⚙️ الإعدادات</h2>
+    <div class="row">
+      <label for="color">لون الخلفية</label>
+      <input id="color" type="color" style="width:70px;padding:4px">
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button id="backup" type="button">⬇️ احفظي نسخة احتياطية</button>
+      <button id="restore" type="button">⬆️ رجّعي نسخة</button>
+      <input id="file" type="file" accept=".json,application/json" hidden>
+    </div>
+  </section>
+</main>
+
+<script>
+const KEY = 'myPlanner.v1';
+const PRAYERS = ['الفجر', 'الظهر', 'العصر', 'المغرب', 'العشاء'];
+const ADHKAR = ['أذكار الصباح', 'أذكار المساء', ...PRAYERS.map(p => 'أذكار بعد صلاة ' + p)];
+const $ = id => document.getElementById(id);
+
+// ---------- التاريخ (بتوقيت جهازك) ----------
+const toKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const fromKey = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d, 12); };
+const todayKey = () => toKey(new Date());
+let current = todayKey();
+let lastToday = current;
+
+// ---------- الحفظ ----------
+let data = { settings: { bg: '#f3efe8' }, days: {} };
+let canSave = true;
+
+function warn(msg) {
+  $('warn').textContent = msg;
+  $('warn').style.display = 'block';
+}
+
+const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+const str = v => typeof v === 'string' ? v : '';
+const list = v => Array.isArray(v) ? v.filter(isObj) : [];
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+// بيتأكد إن البيانات شكلها سليم قبل ما نستخدمها
+function clean(raw) {
+  if (!isObj(raw) || !isObj(raw.days)) throw new Error('bad data');
+  const out = { settings: { bg: '#f3efe8' }, days: {} };
+  if (isObj(raw.settings) && /^#[0-9a-f]{6}$/i.test(raw.settings.bg)) out.settings.bg = raw.settings.bg;
+  for (const [k, d] of Object.entries(raw.days)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !isObj(d)) continue;
+    out.days[k] = {
+      prayers: isObj(d.prayers) ? d.prayers : {},
+      adhkar: isObj(d.adhkar) ? d.adhkar : {},
+      study: list(d.study).map(s => ({ id: newId(), text: str(s.text), min: Number(s.min) || 0, done: !!s.done })),
+      tasks: list(d.tasks).map(t => ({
+        id: newId(), title: str(t.title), details: str(t.details), due: str(t.due), done: !!t.done,
+        subs: list(t.subs).map(s => ({ id: newId(), text: str(s.text), done: !!s.done }))
+      })),
+      note: str(d.note)
+    };
+  }
+  return out;
+}
+
+try {
+  const saved = localStorage.getItem(KEY);
+  if (saved) data = clean(JSON.parse(saved));
+} catch (e) {
+  canSave = false; // منكتبش فوق بيانات معرفناش نقراها
+  warn('⚠️ المتصفح مش قادر يقرا البيانات المحفوظة، فأي حاجة تكتبيها دلوقتي مش هتتحفظ.');
+}
+
+function save() {
+  if (!canSave) return;
+  try { localStorage.setItem(KEY, JSON.stringify(data)); }
+  catch (e) { warn('⚠️ الحفظ فشل. خدي نسخة احتياطية دلوقتي من الإعدادات.'); }
+}
+
+const emptyDay = () => ({ prayers: {}, adhkar: {}, study: [], tasks: [], note: '' });
+const day = (k = current) => data.days[k] || (data.days[k] = emptyDay());
+
+// ---------- اللون: بنختار كلام أسود أو أبيض حسب الخلفية ----------
+function applyColor(hex) {
+  const rgb = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+  const lin = rgb.map(c => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+  const L = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+  const darkText = (L + 0.05) / 0.05 >= 1.05 / (L + 0.05);
+  const target = darkText ? 255 : 0;
+  const amount = darkText ? 0.7 : 0.25;
+  const card = '#' + rgb.map(c => Math.round(c + (target - c) * amount).toString(16).padStart(2, '0')).join('');
+  const s = document.documentElement.style;
+  s.setProperty('--bg', hex);
+  s.setProperty('--card', card);
+  s.setProperty('--text', darkText ? '#000000' : '#ffffff');
+  s.setProperty('--line', darkText ? '#0000002e' : '#ffffff47');
+  s.colorScheme = darkText ? 'light' : 'dark';
+}
+
+// ---------- أدوات صغيرة لبناء العناصر ----------
+function el(tag, props = {}, ...kids) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...kids);
+  return node;
+}
+function checkbox(checked, label, onChange) {
+  const c = el('input', { type: 'checkbox', checked });
+  c.setAttribute('aria-label', label);
+  c.onchange = () => { onChange(c.checked); save(); updateProgress(); };
+  return c;
+}
+function checkRow(text, checked, onChange) {
+  const span = el('span', { textContent: text, className: checked ? 'done' : '' });
+  return el('label', { className: 'check' },
+    checkbox(checked, text, v => { span.className = v ? 'done' : ''; onChange(v); }), span);
+}
+function button(text, onClick, className = '') {
+  return el('button', { type: 'button', textContent: text, className, onclick: onClick });
+}
+
+// ---------- العرض ----------
+const openTasks = new Set();
+
+function renderChecks(id, names, group) {
+  $(id).replaceChildren(...names.map((n, i) =>
+    checkRow(n, !!day()[group][i], v => day()[group][i] = v)));
+}
+
+function renderStudy() {
+  const items = day().study;
+  $('study').replaceChildren(...items.map(s => {
+    const row = checkRow(`${s.text} (${s.min} دقيقة)`, s.done, v => { s.done = v; studyTotal(); });
+    row.classList.add('grow');
+    return el('div', { className: 'row item' }, row,
+      button('امسحي', () => {
+        if (!confirm('تمسحي "' + s.text + '"؟')) return;
+        day().study = day().study.filter(x => x !== s);
+        save(); renderStudy(); updateProgress();
+      }));
+  }));
+  studyTotal();
+}
+
+function studyTotal() {
+  const items = day().study;
+  const sum = a => a.reduce((t, s) => t + s.min, 0);
+  $('studyTotal').textContent = items.length
+    ? `خلصتي ${sum(items.filter(s => s.done))} من ${sum(items)} دقيقة` : '';
+}
+
+function renderTasks() {
+  const tasks = day().tasks;
+  $('tasks').replaceChildren(...tasks.map(taskView));
+}
+
+function taskView(t) {
+  const title = el('span', { className: 'grow' + (t.done ? ' done' : '') });
+  const info = el('p', { className: 'small' });
+  const refresh = () => {
+    title.textContent = t.title;
+    title.className = 'grow' + (t.done ? ' done' : '');
+    const parts = [];
+    if (t.due) parts.push('⏰ ' + new Date(t.due).toLocaleString('ar-EG', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }));
+    if (t.subs.length) parts.push(`مهام صغيرة: ${t.subs.filter(s => s.done).length} من ${t.subs.length}`);
+    info.textContent = parts.join(' • ');
+  };
+  refresh();
+
+  const wrap = el('div', { className: 'item' });
+  const isOpen = openTasks.has(t.id);
+  wrap.append(el('div', { className: 'row' },
+    checkbox(t.done, t.title, v => { t.done = v; refresh(); }),
+    title,
+    button(isOpen ? 'اقفلي' : 'تفاصيل وتعديل', () => {
+      isOpen ? openTasks.delete(t.id) : openTasks.add(t.id);
+      renderTasks();
+    })), info);
+
+  if (!isOpen) return wrap;
+
+  const name = el('input', { value: t.title, oninput: () => { t.title = name.value; save(); refresh(); } });
+  const details = el('textarea', { value: t.details, placeholder: 'تفاصيل المهمة', oninput: () => { t.details = details.value; save(); } });
+  const due = el('input', { type: 'datetime-local', value: t.due, onchange: () => { t.due = due.value; save(); refresh(); } });
+
+  const subs = t.subs.map(s => {
+    const text = el('input', { className: 'grow' + (s.done ? ' done' : ''), value: s.text, oninput: () => { s.text = text.value; save(); } });
+    return el('div', { className: 'row' },
+      checkbox(s.done, s.text, v => { s.done = v; text.classList.toggle('done', v); refresh(); }),
+      text,
+      button('✕', () => { t.subs = t.subs.filter(x => x !== s); save(); renderTasks(); updateProgress(); }));
+  });
+
+  const subInput = el('input', { className: 'grow', placeholder: 'مهمة صغيرة جديدة', required: true });
+  const subForm = el('form', {}, subInput, el('button', { textContent: 'ضيفي' }));
+  subForm.onsubmit = e => {
+    e.preventDefault();
+    if (!subInput.value.trim()) return;
+    t.subs.push({ id: newId(), text: subInput.value.trim(), done: false });
+    save(); renderTasks(); updateProgress();
+  };
+
+  const actions = el('div', { className: 'row' }, button('🗑️ امسحي المهمة', () => {
+    if (!confirm('تمسحي المهمة دي؟')) return;
+    day().tasks = day().tasks.filter(x => x !== t);
+    save(); renderTasks(); updateProgress();
+  }));
+  if (current < todayKey()) actions.append(button('انقليها لانهارده', () => {
+    day().tasks = day().tasks.filter(x => x !== t);
+    day(todayKey()).tasks.push(t);
+    save(); renderTasks(); updateProgress();
+  }));
+
+  wrap.append(el('div', { className: 'box' },
+    el('label', {}, 'اسم المهمة'), name,
+    el('label', {}, 'التفاصيل'), details,
+    el('label', {}, 'الميعاد'), due,
+    el('label', {}, 'المهام الصغيرة'), ...subs, subForm, actions));
+  return wrap;
+}
+
+// كل صلاة وذكر ومذاكرة ومهمة ليها نفس الوزن
+function updateProgress() {
+  const d = day();
+  let done = PRAYERS.filter((_, i) => d.prayers[i]).length
+           + ADHKAR.filter((_, i) => d.adhkar[i]).length
+           + d.study.filter(s => s.done).length;
+  for (const t of d.tasks) {
+    if (t.done) done += 1;
+    else if (t.subs.length) done += t.subs.filter(s => s.done).length / t.subs.length;
+  }
+  const total = PRAYERS.length + ADHKAR.length + d.study.length + d.tasks.length;
+  const pct = Math.floor(done / total * 100);
+  $('progress').style.width = pct + '%';
+  $('progressText').textContent = `أنجزتي ${pct}% من يومك` + (pct === 100 ? ' 🎉' : '');
+}
+
+function render() {
+  $('date').value = current;
+  $('dayName').textContent = fromKey(current).toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+    + (current === todayKey() ? ' (النهارده)' : '');
+  renderChecks('prayers', PRAYERS, 'prayers');
+  renderChecks('adhkar', ADHKAR, 'adhkar');
+  renderStudy();
+  renderTasks();
+  $('note').value = day().note;
+  updateProgress();
+}
+
+// ---------- الأزرار ----------
+function go(key) { current = key; openTasks.clear(); render(); }
+function shift(n) { const d = fromKey(current); d.setDate(d.getDate() + n); go(toKey(d)); }
+$('prev').onclick = () => shift(-1);
+$('next').onclick = () => shift(1);
+$('today').onclick = () => go(todayKey());
+$('date').onchange = e => { if (e.target.value) go(e.target.value); };
+
+$('studyForm').onsubmit = e => {
+  e.preventDefault();
+  const text = $('studyText').value.trim();
+  const min = Number($('studyMin').value);
+  if (!text || !min) return;
+  day().study.push({ id: newId(), text, min, done: false });
+  e.target.reset(); save(); renderStudy(); updateProgress();
+};
+
+$('taskForm').onsubmit = e => {
+  e.preventDefault();
+  const title = $('taskText').value.trim();
+  if (!title) return;
+  day().tasks.push({ id: newId(), title, details: '', due: '', done: false, subs: [] });
+  e.target.reset(); save(); renderTasks(); updateProgress();
+};
+
+$('note').oninput = e => { day().note = e.target.value; save(); };
+
+$('color').value = data.settings.bg;
+$('color').oninput = e => { data.settings.bg = e.target.value; applyColor(e.target.value); save(); };
+
+$('backup').onclick = () => {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const a = el('a', { href: URL.createObjectURL(blob), download: `planner-backup-${todayKey()}.json` });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+$('restore').onclick = () => $('file').click();
+$('file').onchange = async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const restored = clean(JSON.parse(await file.text()));
+    if (!confirm('النسخة دي هتحل محل كل البيانات اللي على الجهاز ده. تكملي؟')) return;
+    data = restored;
+    canSave = true;
+    $('warn').style.display = 'none';
+    save();
+    $('color').value = data.settings.bg;
+    applyColor(data.settings.bg);
+    go(current);
+    alert('البيانات رجعت ✅');
+  } catch (err) {
+    alert('الملف ده مش نسخة احتياطية سليمة.');
+  }
+};
+
+// لو الصفحة فضلت مفتوحة لحد تاني يوم
+function checkNewDay() {
+  const now = todayKey();
+  if (now === lastToday) return;
+  const wasToday = current === lastToday;
+  lastToday = now;
+  wasToday ? go(now) : render();
+}
+setInterval(checkNewDay, 60000);
+document.addEventListener('visibilitychange', checkNewDay);
+
+applyColor(data.settings.bg);
+render();
+</script>
+</body>
+</html>
