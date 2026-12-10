@@ -104,7 +104,9 @@
 <script>
 const KEY = 'myPlanner.v1';
 const PRAYERS = ['الفجر', 'الظهر', 'العصر', 'المغرب', 'العشاء'];
-const ADHKAR = ['أذكار الصباح', 'أذكار المساء', ...PRAYERS.map(p => 'أذكار بعد صلاة ' + p)];
+const ADHKAR = ['أذكار الصباح', 'أذكار المساء', 'الصلاة على النبي ﷺ', 'الحوقلة', 'حفظ القرآن', 'الاستغفار'];
+// مفتاح الحفظ لكل واحدة، عشان العلامات القديمة متتنقلش لبند تاني
+const ADHKAR_KEYS = [0, 1, 'salah', 'hawqala', 'quran', 'istighfar'];
 const $ = id => document.getElementById(id);
 
 // ---------- التاريخ (بتوقيت جهازك) ----------
@@ -207,9 +209,9 @@ function button(text, onClick, className = '') {
 // ---------- العرض ----------
 const openTasks = new Set();
 
-function renderChecks(id, names, group) {
+function renderChecks(id, names, group, keys = names.map((_, i) => i)) {
   $(id).replaceChildren(...names.map((n, i) =>
-    checkRow(n, !!day()[group][i], v => day()[group][i] = v)));
+    checkRow(n, !!day()[group][keys[i]], v => day()[group][keys[i]] = v)));
 }
 
 function renderStudy() {
@@ -308,7 +310,7 @@ function taskView(t) {
 function updateProgress() {
   const d = day();
   let done = PRAYERS.filter((_, i) => d.prayers[i]).length
-           + ADHKAR.filter((_, i) => d.adhkar[i]).length
+           + ADHKAR_KEYS.filter(k => d.adhkar[k]).length
            + d.study.filter(s => s.done).length;
   for (const t of d.tasks) {
     if (t.done) done += 1;
@@ -325,7 +327,7 @@ function render() {
   $('dayName').textContent = fromKey(current).toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
     + (current === todayKey() ? ' (النهارده)' : '');
   renderChecks('prayers', PRAYERS, 'prayers');
-  renderChecks('adhkar', ADHKAR, 'adhkar');
+  renderChecks('adhkar', ADHKAR, 'adhkar', ADHKAR_KEYS);
   renderStudy();
   renderTasks();
   $('note').value = day().note;
